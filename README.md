@@ -577,9 +577,257 @@ Auto Approve  Manual Review
 
 ---
 
+## 🐳 Alternative: PaddleOCR Docker Solution
+
+### Why Docker Deployment?
+
+**Problem**: PaddleOCR has compatibility issues on Apple Silicon (M1/M2/M3) Macs, causing segmentation faults when running natively.
+
+**Solution**: Use Docker to run PaddleOCR in a containerized Linux environment, avoiding ARM compatibility issues entirely.
+
+### PaddleOCR Docker Architecture
+
+```
+┌──────────────────────────────────────────────────────────┐
+│                    Client Application                      │
+│              (Laravel / Vue.js / React)                   │
+└────────────────────┬─────────────────────────────────────┘
+                     │ HTTP/REST API
+                     ▼
+┌────────────────────────────────────────────────────────────┐
+│              Docker Container: PaddleOCR Service           │
+│  ┌──────────────────────────────────────────────────────┐ │
+│  │  Flask API Server (Port 8866)                        │ │
+│  │  - POST /ocr (Single image OCR)                      │ │
+│  │  - POST /ocr/batch (Batch OCR)                       │ │
+│  │  - GET /health (Health check)                        │ │
+│  └────────────────┬─────────────────────────────────────┘ │
+│                   ▼                                        │
+│  ┌──────────────────────────────────────────────────────┐ │
+│  │  PaddleOCR Engine                                    │ │
+│  │  - PP-OCRv5 (Latest model)                           │ │
+│  │  - English + Chinese + 80+ languages                 │ │
+│  │  - Automatic text orientation correction            │ │
+│  │  - Document structure analysis                       │ │
+│  └──────────────────────────────────────────────────────┘ │
+└────────────────────────────────────────────────────────────┘
+```
+
+### Docker Setup Files
+
+The project includes complete Docker setup:
+
+1. **Dockerfile** - Custom PaddleOCR image with Flask API
+2. **docker-compose.yml** - Easy container orchestration
+3. **docker_ocr_service.py** - Flask REST API service
+4. **test_docker_ocr.py** - Client testing script
+
+### Quick Start with Docker
+
+```bash
+# 1. Build and start the service
+docker-compose up -d
+
+# 2. Check service health
+python test_docker_ocr.py
+
+# 3. Test OCR on an image
+python test_docker_ocr.py passport.jpg
+
+# 4. View logs
+docker-compose logs -f
+
+# 5. Stop service
+docker-compose down
+```
+
+### API Endpoints
+
+#### 1. Health Check
+```bash
+GET http://localhost:8866/health
+
+Response:
+{
+  "status": "ok",
+  "service": "PaddleOCR",
+  "languages": ["en", "ch"]
+}
+```
+
+#### 2. Single Image OCR
+```bash
+POST http://localhost:8866/ocr
+Content-Type: multipart/form-data
+
+Parameters:
+- file: Image file (jpg, png, etc.)
+- lang: Language code (en, ch)
+
+Response:
+{
+  "success": true,
+  "total_blocks": 15,
+  "avg_confidence": 0.95,
+  "full_text": "Extracted text...",
+  "results": [
+    {
+      "text": "PASSPORT",
+      "confidence": 0.98,
+      "position": [[x1,y1], [x2,y2], ...]
+    }
+  ]
+}
+```
+
+#### 3. Batch OCR
+```bash
+POST http://localhost:8866/ocr/batch
+Content-Type: multipart/form-data
+
+Parameters:
+- files: Multiple image files
+- lang: Language code
+
+Response:
+{
+  "success": true,
+  "total": 3,
+  "results": [...]
+}
+```
+
+### Integration Example (Laravel)
+
+```php
+// Laravel Controller
+public function verifyDocument(Request $request)
+{
+    $file = $request->file('document');
+
+    // Send to PaddleOCR Docker service
+    $client = new \GuzzleHttp\Client();
+    $response = $client->post('http://localhost:8866/ocr', [
+        'multipart' => [
+            [
+                'name' => 'file',
+                'contents' => fopen($file->path(), 'r'),
+                'filename' => $file->getClientOriginalName()
+            ],
+            [
+                'name' => 'lang',
+                'contents' => 'en'
+            ]
+        ]
+    ]);
+
+    $result = json_decode($response->getBody(), true);
+
+    if ($result['success']) {
+        // Process OCR result
+        $extractedText = $result['full_text'];
+        $confidence = $result['avg_confidence'];
+
+        // Extract specific fields (name, ID, etc.)
+        // ...
+    }
+}
+```
+
+### Advantages of Docker Deployment
+
+| Aspect | Docker Deployment | Native Installation |
+|--------|------------------|---------------------|
+| **Compatibility** | ✅ Works on all platforms | ❌ Issues on ARM Macs |
+| **Setup Time** | ⭐⭐⭐⭐⭐ 5 min | ⭐⭐ 30+ min |
+| **Dependencies** | ✅ Self-contained | ⚠️ Complex dependencies |
+| **Isolation** | ✅ Isolated environment | ⚠️ System-wide packages |
+| **Scaling** | ✅ Easy horizontal scaling | ⚠️ Requires manual setup |
+| **Updates** | ✅ Pull new image | ⚠️ Reinstall packages |
+| **Production Ready** | ✅ Yes | ⚠️ Needs testing |
+
+### Performance Considerations
+
+**Docker Performance:**
+- CPU: ~5-10% overhead (negligible)
+- Memory: +100-200MB for container
+- Inference Speed: Same as native
+- Network: Localhost, minimal latency (<1ms)
+
+**Optimization Tips:**
+1. Use Docker volumes for model caching
+2. Enable GPU passthrough if available
+3. Use docker-compose for easy management
+4. Monitor with `docker stats`
+
+### Production Deployment
+
+For production, you can deploy to:
+
+1. **VPS/Cloud Server**:
+   ```bash
+   # Same docker-compose.yml works everywhere
+   docker-compose up -d
+   ```
+
+2. **Kubernetes**:
+   ```yaml
+   apiVersion: apps/v1
+   kind: Deployment
+   metadata:
+     name: paddleocr-service
+   spec:
+     replicas: 3
+     selector:
+       matchLabels:
+         app: paddleocr
+     template:
+       spec:
+         containers:
+         - name: paddleocr
+           image: finnciti-ocr:latest
+           ports:
+           - containerPort: 8866
+   ```
+
+3. **Docker Swarm**:
+   ```bash
+   docker stack deploy -c docker-compose.yml paddleocr
+   ```
+
+### Cost Comparison: Docker vs Native
+
+| Deployment | Server Cost | Setup Time | Maintenance |
+|------------|-------------|------------|-------------|
+| **Docker (Recommended)** | $20-40/month | 5-10 min | Low |
+| **Native (Local)** | $0 (dev only) | 30-60 min | Medium |
+| **Cloud Functions** | Pay-per-use | High | Low |
+| **Managed Service** | $100+/month | Instant | None |
+
+**Recommendation**: Use Docker for all environments (dev, staging, production).
+
+---
+
 ## 🎯 Recommended Stack
 
-### For Budget-Conscious Startups:
+### Solution A: PaddleOCR Docker (⭐ RECOMMENDED)
+```
+Frontend: React/Vue.js
+Backend: Laravel (Back Office)
+OCR Engine: PaddleOCR (Docker Container)
+Face Detection: MediaPipe (Docker or Native)
+Face Recognition: face_recognition
+Liveness: Silent-Face-Anti-Spoofing
+Database: PostgreSQL
+Cache: Redis
+Deployment: Docker Compose
+Cost: $20-40/month
+Setup Time: 1 day
+Pros: Stable, Fast, Scalable
+Cons: Requires Docker knowledge
+```
+
+### Solution B: For Budget-Conscious Startups:
 ```
 Frontend: React/Vue.js
 Backend: Laravel (Back Office) + FastAPI (Python Engine)
