@@ -916,3 +916,22 @@ While commercial solutions like **didit.me** offer more features out-of-the-box,
 - PassportEye: https://github.com/konstantint/PassportEye
 
 **All libraries listed are actively maintained as of 2024-2025!** 🚀
+
+
+Discussion Minute 30th Oct 2025 - By Choo
+Work flow :
+1.Predefine of user info
+2.Verify email in Finnciti
+3.Forward to EKYC system 
+4.Request API for valid link (24 hrs)
+5.Send Web hook
+6.Request full info
+
+ID : Country Code + Full IC number
+
+Form location : In EKYC system
+
+Keep in mind able to be commercialize for other user, but not in same database
+
+
+
